@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>差排動力學 Dislocation Dynamics</title>
+<style>
+:root{--bg:#0d1117;--panel:#161c26;--panel2:#1c2534;--ink:#e8edf5;--mut:#94a3b8;--acc:#38bdf8;--acc2:#f59e0b;--line:#2a3648;--bad:#fb7185;--good:#34d399}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:radial-gradient(1000px 500px at 15% -10%,#17314a,var(--bg));color:var(--ink)}
+header{padding:22px 18px 8px;max-width:1180px;margin:auto}h1{margin:0;font-size:clamp(24px,4.5vw,40px)}h1 .en{color:var(--acc);font-size:.55em;display:block;letter-spacing:.06em;margin-top:4px}
+.sub{color:var(--mut);line-height:1.65;max-width:900px}.badge{display:inline-block;background:#0c2b3d;color:#7dd3fc;border:1px solid #155e7d;border-radius:99px;padding:2px 10px;font-size:12px;margin-right:6px}
+main{max-width:1180px;margin:auto;padding:12px 18px 30px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:16px}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+canvas{width:100%;height:auto;display:block;border-radius:12px;background:#0a1018;border:1px solid var(--line)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}button{background:#24314a;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer;font-size:14px}button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#06202e;font-weight:700;border-color:var(--acc)}button.on{background:var(--acc2);color:#1a1205;font-weight:700}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);margin:10px 0}.check input{width:17px;height:17px;accent-color:var(--acc)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}.stat{background:#0f1622;border:1px solid var(--line);border-radius:11px;padding:10px}.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums}
+.eq{font-family:ui-monospace,Menlo,monospace;background:#0a0f18;border:1px solid var(--line);border-radius:10px;padding:11px;font-size:12.5px;line-height:1.8;overflow-x:auto;white-space:pre}
+.note{color:var(--mut);font-size:13px;line-height:1.7}h2{font-size:17px;margin:4px 0 8px}
+footer{max-width:1180px;margin:auto;padding:0 18px 34px;color:var(--mut);font-size:12.5px;line-height:1.7}
+</style>
+</head>
+<body>
+<header>
+<h1>差排動力學<span class="en">DISLOCATION DYNAMICS · PEACH–KOEHLER FORCES</span></h1>
+<p class="sub"><span class="badge">2D 近似／教學模型</span>刃差排（⊥ 正、⊤ 負）在外加剪應力與彼此應力場下受 Peach–Koehler 力驅動，沿滑移面滑移（glide）、緩慢攀移（climb）；Frank–Read 源在應力超過臨界值時不斷射出差排偶極子，異號相遇則湮滅，遇障礙則形成堆積（pile-up）。</p>
+</header>
+<main>
+<section class="card">
+<canvas id="cv" width="720" height="520" aria-label="差排動力學模擬畫布"></canvas>
+<div class="btnrow">
+<button id="playBtn" class="primary">▶ 開始</button>
+<button id="stepBtn">單步 ×10</button>
+<button id="dipoleBtn">＋ 射入偶極子</button>
+<button id="sourceBtn">＋ Frank–Read 源</button>
+<button id="resetBtn">↺ 重置</button>
+</div>
+<div class="btnrow" role="group" aria-label="情境">
+<button data-preset="random" class="preset on">隨機差排群</button>
+<button data-preset="pileup" class="preset">障礙堆積 Pile-up</button>
+<button data-preset="frankread" class="preset">Frank–Read 源</button>
+<button data-preset="dipole" class="preset">偶極子湮滅</button>
+</div>
+<p class="note">⊥ = 正刃差排（b 向右）、⊤ = 負刃差排（b 向左）；水平淡線為滑移面，橘色豎線為不可穿透障礙（晶界／析出物示意），黃色菱形為 Frank–Read 源。拖動剪應力 τ 反號可看差排反向滑移。</p>
+</section>
+<aside class="card">
+<h2>控制參數</h2>
+<label>外加剪應力 τ（MPa）<b id="tauV"></b></label><input id="tau" type="range" min="-120" max="120" step="2" value="45">
+<label>剪模數 μ（GPa）<b id="muV"></b></label><input id="mu" type="range" min="20" max="120" step="2" value="50">
+<label>溫度 T（K，影響遷移率）<b id="tempV"></b></label><input id="temp" type="range" min="77" max="900" step="10" value="300">
+<label>Frank–Read 源長度 L（nm）<b id="frlV"></b></label><input id="frl" type="range" min="40" max="400" step="10" value="150">
+<label class="check"><input type="checkbox" id="climb"> 允許攀移 climb（需空位擴散，慢）</label>
+<label class="check"><input type="checkbox" id="obstacle"> 障礙牆（pile-up）</label>
+<div class="stats">
+<div class="stat"><div class="k">差排數</div><div class="v" id="sCount">–</div></div>
+<div class="stat"><div class="k">差排密度 ρ（10¹² m⁻²）</div><div class="v" id="sRho">–</div></div>
+<div class="stat"><div class="k">平均 |速度|（m/s，示意）</div><div class="v" id="sVel">–</div></div>
+<div class="stat"><div class="k">累積塑性剪應變 γ</div><div class="v" id="sStrain">–</div></div>
+<div class="stat"><div class="k">Orowan γ̇ = ρb v̄（/s）</div><div class="v" id="sRate">–</div></div>
+<div class="stat"><div class="k">湮滅／源射出次數</div><div class="v" id="sEvents">–</div></div>
+<div class="stat"><div class="k">FR 臨界應力 μb/L（MPa）</div><div class="v" id="sCrit">–</div></div>
+<div class="stat"><div class="k">模擬時間（ns，示意）</div><div class="v" id="sTime">–</div></div>
+</div>
+<h2 style="margin-top:18px">模型方程</h2>
+<div class="eq">刃差排應力場（D = μb / 2π(1−ν)）：
+σxx = −D·y(3x²+y²)/(x²+y²)²
+σyy =  D·y(x²−y²)/(x²+y²)²
+σxy =  D·x(x²−y²)/(x²+y²)²
+Peach–Koehler：F = (σ·b) × ξ
+  Fx = s·b·σxy（滑移）  Fy = −s·b·σxx（攀移）
+過阻尼運動：v = F / B(T)
+Frank–Read：τc ≈ μb / L
+Orowan：γ̇ = ρ · b · v̄</div>
+<p class="note">2D 點差排近似：差排線垂直紙面、僅單一滑移系、核心以截斷半徑正則化；未含交滑移、割階、映像力與三維線張力（FR 源以臨界應力判準代替完整彎曲）。</p>
+</aside>
+</main>
+<footer>免責聲明：本頁為非營利教育用途之 2D 近似／教學模型，速度與時間為示意尺度，未對任何真實合金校準，不可作為強度設計或製程決策依據。</footer>
+<script>
+"use strict";
+/* ---------- pure core logic (testable) ---------- */
+var BURGERS=0.25e-9;            // m
+var NU=0.34;                    // Poisson ratio
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+// Stress of an edge dislocation at origin, b along +x (sign s flips b). Lengths in nm, mu in GPa -> stress MPa.
+function stressEdge(dx,dy,muGPa,sign){
+  var bNm=BURGERS*1e9, D=muGPa*1000*bNm/(2*Math.PI*(1-NU))*(sign||1); // MPa·nm
+  var r2=dx*dx+dy*dy, core=1.0; // core cutoff nm^2 regularisation
+  var den=(r2+core)*(r2+core);
+  return{sxx:-D*dy*(3*dx*dx+dy*dy)/den, syy:D*dy*(dx*dx-dy*dy)/den, sxy:D*dx*(dx*dx-dy*dy)/den};}
+// Peach-Koehler force per unit length. sigma MPa, b vector nm -> F in MPa·nm (= mN/m scale, arbitrary-consistent)
+function peachKoehler(sigma,sign){
+  var b=sign*BURGERS*1e9;
+  return{fx:b*sigma.sxy, fy:-b*sigma.sxx};}
+function frankReadCritical(muGPa,lengthNm){return muGPa*1000*(BURGERS*1e9)/lengthNm;} // MPa, tau_c = mu b / L
+function orowanRate(rhoPerM2,bM,vMean){return rhoPerM2*bM*vMean;}
+function dragCoeff(tempK){ // B(T): phonon drag rises with T; arbitrary-consistent units
+  return 0.6+tempK/300;}
+function mobility(tempK){return 1/dragCoeff(tempK);}
+function makeSim(w,h){return{w:w||900,h:h||650,dis:[],sources:[],time:0,strain:0,annihilated:0,emitted:0,obstacleX:null};}
+function addDis(sim,x,y,sign){var d={x:x,y:y,sign:sign,vx:0,vy:0};sim.dis.push(d);return d;}
+function addSource(sim,x,y,lengthNm){var s={x:x,y:y,L:lengthNm,cool:0};sim.sources.push(s);return s;}
+function computeForces(sim,p){ // returns [{fx,fy}] incl. applied tau (MPa)
+  var out=[],i,j;
+  for(i=0;i<sim.dis.length;i++){var a=sim.dis[i],sig={sxx:0,syy:0,sxy:p.tau};
+    for(j=0;j<sim.dis.length;j++){if(i===j)continue;var b=sim.dis[j];
+      var s=stressEdge(a.x-b.x,a.y-b.y,p.mu,b.sign);
+      sig.sxx+=s.sxx;sig.syy+=s.syy;sig.sxy+=s.sxy;}
+    out.push(peachKoehler(sig,a.sign));}
+  return out;}
+function annihilate(sim,radius){
+  var removed=0,dead={},i,j;
+  for(i=0;i<sim.dis.length;i++){if(dead[i])continue;
+    for(j=i+1;j<sim.dis.length;j++){if(dead[j])continue;
+      var a=sim.dis[i],b=sim.dis[j];
+      if(a.sign!==b.sign){var dx=a.x-b.x,dy=a.y-b.y;
+        if(dx*dx+dy*dy<radius*radius){dead[i]=1;dead[j]=1;removed++;break;}}}}
+  if(removed){sim.dis=sim.dis.filter(function(_,k){return !dead[k];});sim.annihilated+=removed;}
+  return removed;}
+function stepSim(sim,p,steps){
+  var dt=p.dt||0.6,i,s;
+  for(s=0;s<(steps||1);s++){
+    // Frank-Read emission: |tau| > mu b / L emits a dipole, with cooldown
+    for(i=0;i<sim.sources.length;i++){var src=sim.sources[i];src.cool-=dt;
+      if(Math.abs(p.tau)>frankReadCritical(p.mu,src.L)&&src.cool<=0&&sim.dis.length<400){
+        var dir=p.tau>=0?1:-1,off=Math.max(12,src.L*0.22); // loop diameter ~ L/2, escapes mutual capture
+        addDis(sim,src.x+off*dir,src.y,dir);addDis(sim,src.x-off*dir,src.y,-dir);
+        sim.emitted++;src.cool=14;}}
+    var forces=computeForces(sim,p),mob=mobility(p.temp),area=sim.w*sim.h;
+    for(i=0;i<sim.dis.length;i++){var d=sim.dis[i],f=forces[i];
+      d.vx=mob*f.fx*0.4;                                   // glide (nm per unit time, scaled)
+      d.vy=p.climb?mob*f.fy*0.4*0.06:0;                    // climb ~16x slower
+      var mx=5,dxv=Math.max(-mx,Math.min(mx,d.vx*dt)),dyv=Math.max(-2,Math.min(2,d.vy*dt));
+      var oldX=d.x;d.x+=dxv;d.y+=dyv;
+      if(sim.obstacleX!=null){ // impenetrable wall: cannot cross from either side
+        if(oldX<sim.obstacleX&&d.x>=sim.obstacleX-4)d.x=sim.obstacleX-4;
+        if(oldX>sim.obstacleX&&d.x<=sim.obstacleX+4)d.x=sim.obstacleX+4;}
+      if(d.x<8)d.x=8;if(d.x>sim.w-8)d.x=sim.w-8;
+      if(d.y<14)d.y=14;if(d.y>sim.h-14)d.y=sim.h-14;
+      sim.strain+=d.sign*(BURGERS*1e9)*(d.x-oldX)/area;     // plastic shear increment
+    }
+    annihilate(sim,9);
+    sim.time+=dt;}
+  return sim;}
+function simStats(sim,p){
+  var n=sim.dis.length,areaM2=(sim.w*1e-9)*(sim.h*1e-9),rho=n/areaM2;
+  var vSum=0,vSigned=0,i;
+  for(i=0;i<n;i++){vSum+=Math.abs(sim.dis[i].vx);vSigned+=sim.dis[i].sign*sim.dis[i].vx;}
+  var vMean=n?vSum/n:0,vBar=n?vSigned/n:0; // nm/unit-time ~ m/s at ns scale
+  return{count:n,rho:rho,meanSpeed:vMean,orowan:orowanRate(rho,BURGERS,vBar),
+    strain:sim.strain,annihilated:sim.annihilated,emitted:sim.emitted,time:sim.time};}
+function presetSim(name,seed){
+  var sim=makeSim(900,650),rng=mulberry32(seed==null?999:seed),i;
+  if(name==="pileup"){sim.obstacleX=680;
+    for(i=0;i<10;i++)addDis(sim,180+i*38,325,1);
+    addDis(sim,760,325,-1);}
+  else if(name==="frankread"){addSource(sim,450,325,150);addDis(sim,200,180,1);addDis(sim,700,470,-1);}
+  else if(name==="dipole"){addDis(sim,330,325,1);addDis(sim,570,325,-1);
+    addDis(sim,330,470,-1);addDis(sim,570,180,1);}
+  else{for(i=0;i<26;i++)addDis(sim,60+rng()*780,60+rng()*530,rng()<0.5?1:-1);}
+  return sim;}
+
+/* ---------- UI ---------- */
+var sim=null,playing=false,preset="random",seedCounter=3;
+function $(id){return document.getElementById(id);}
+function params(){return{tau:parseFloat($("tau").value),mu:parseFloat($("mu").value),
+  temp:parseFloat($("temp").value),climb:$("climb").checked,dt:0.6};}
+function reset(){sim=presetSim(preset,999+seedCounter*131);
+  if($("obstacle").checked&&sim.obstacleX==null)sim.obstacleX=680;
+  if(!$("obstacle").checked&&preset!=="pileup")sim.obstacleX=null;
+  if(preset==="frankread"&&sim.sources.length)sim.sources[0].L=parseFloat($("frl").value);
+  draw();updateStats();}
+function draw(){
+  var cv=$("cv");if(!cv||!sim)return;var ctx=null;
+  try{ctx=cv.getContext?cv.getContext("2d"):null;}catch(e){ctx=null;}
+  if(!ctx)return;
+  var sx=cv.width/sim.w,sy=cv.height/sim.h,i;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.strokeStyle="rgba(148,163,184,0.13)";ctx.lineWidth=1;
+  var planes={};sim.dis.forEach(function(d){planes[Math.round(d.y/6)*6]=1;});
+  Object.keys(planes).forEach(function(y){ctx.beginPath();ctx.moveTo(0,y*sy);ctx.lineTo(cv.width,y*sy);ctx.stroke();});
+  if(sim.obstacleX!=null){ctx.strokeStyle="#f59e0b";ctx.lineWidth=4;ctx.beginPath();
+    ctx.moveTo(sim.obstacleX*sx,10);ctx.lineTo(sim.obstacleX*sx,cv.height-10);ctx.stroke();
+    ctx.fillStyle="#f59e0b";ctx.font="13px sans-serif";ctx.fillText("障礙",sim.obstacleX*sx+8,26);}
+  sim.sources.forEach(function(s){var x=s.x*sx,y=s.y*sy;ctx.fillStyle="#facc15";
+    ctx.beginPath();ctx.moveTo(x,y-11);ctx.lineTo(x+11,y);ctx.lineTo(x,y+11);ctx.lineTo(x-11,y);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#facc15";ctx.font="12px sans-serif";ctx.fillText("FR 源",x+14,y+4);});
+  sim.dis.forEach(function(d){var x=d.x*sx,y=d.y*sy;
+    ctx.strokeStyle=d.sign>0?"#38bdf8":"#fb7185";ctx.lineWidth=3;ctx.lineCap="round";
+    ctx.beginPath();ctx.moveTo(x-11,y);ctx.lineTo(x+11,y);ctx.stroke();       // extra half-plane foot
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,y+(d.sign>0?-17:17));ctx.stroke(); // stem: ⊥ vs ⊤
+    ctx.fillStyle=d.sign>0?"#38bdf8":"#fb7185";ctx.beginPath();ctx.arc(x,y,3,0,7);ctx.fill();});
+  var p=params();ctx.fillStyle="#94a3b8";ctx.font="13px sans-serif";
+  ctx.fillText("τ = "+p.tau+" MPa "+(p.tau>0?"→ 正差排向右滑移":p.tau<0?"← 正差排向左滑移":""),12,22);}
+function updateStats(){if(!sim)return;var p=params(),st=simStats(sim,p);
+  $("sCount").textContent=st.count;$("sRho").textContent=(st.rho/1e12).toFixed(1);
+  $("sVel").textContent=st.meanSpeed.toFixed(2);$("sStrain").textContent=st.strain.toExponential(2);
+  $("sRate").textContent=st.orowan.toExponential(2);
+  $("sEvents").textContent=st.annihilated+" / "+st.emitted;
+  $("sCrit").textContent=frankReadCritical(p.mu,parseFloat($("frl").value)).toFixed(0);
+  $("sTime").textContent=st.time.toFixed(0);}
+function syncLabels(){$("tauV").textContent=$("tau").value;$("muV").textContent=$("mu").value;
+  $("tempV").textContent=$("temp").value;$("frlV").textContent=$("frl").value;}
+function frame(){if(!playing)return;stepSim(sim,params(),2);draw();updateStats();
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);}
+function init(){syncLabels();
+  if(preset==="pileup")$("obstacle").checked=true;
+  reset();
+  ["tau","mu","temp","frl"].forEach(function(id){$(id).addEventListener("input",function(){syncLabels();
+    if(id==="frl")sim.sources.forEach(function(s){s.L=parseFloat($("frl").value);});
+    draw();updateStats();});});
+  $("climb").addEventListener("change",function(){draw();updateStats();});
+  $("obstacle").addEventListener("change",function(){sim.obstacleX=this.checked?680:null;draw();});
+  $("playBtn").addEventListener("click",function(){playing=!playing;
+    this.textContent=playing?"⏸ 暫停":"▶ 開始";if(playing)frame();});
+  $("stepBtn").addEventListener("click",function(){stepSim(sim,params(),10);draw();updateStats();});
+  $("dipoleBtn").addEventListener("click",function(){var y=120+Math.random()*400;
+    addDis(sim,300,y,1);addDis(sim,600,y,-1);draw();updateStats();});
+  $("sourceBtn").addEventListener("click",function(){
+    addSource(sim,150+Math.random()*600,120+Math.random()*400,parseFloat($("frl").value));draw();updateStats();});
+  $("resetBtn").addEventListener("click",function(){seedCounter++;reset();});
+  var btns=document.querySelectorAll(".preset");
+  btns.forEach(function(b){b.addEventListener("click",function(){
+    btns.forEach(function(o){o.classList.remove("on");});b.classList.add("on");
+    preset=b.getAttribute("data-preset");
+    $("obstacle").checked=(preset==="pileup");seedCounter++;reset();});});
+}
+if(typeof document!=="undefined"&&document.getElementById("cv"))init();
+window.__app={BURGERS:BURGERS,NU:NU,stressEdge:stressEdge,peachKoehler:peachKoehler,
+  frankReadCritical:frankReadCritical,orowanRate:orowanRate,dragCoeff:dragCoeff,mobility:mobility,
+  makeSim:makeSim,addDis:addDis,addSource:addSource,computeForces:computeForces,annihilate:annihilate,
+  stepSim:stepSim,simStats:simStats,presetSim:presetSim,getSim:function(){return sim;},params:params};
+</script>
+</body>
+</html>
